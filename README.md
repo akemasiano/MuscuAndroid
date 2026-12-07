@@ -15,6 +15,7 @@ Application Android (Kotlin, Jetpack Compose, Room) pour suivre ses séances sem
 - **Nouvel exercice** : nom, couleur, deux images facultatives **Départ / Fin** depuis la galerie ou l'appareil photo ; remplacement, retrait indépendant et inversion des phases.
 - **Images** : les deux phases s'affichent côte à côte dans l'édition et la saisie d'une séance, sans recadrage. La liste « Ma semaine » garde sa vignette de **72 × 72 dp**, avec l'image de fin en priorité, puis celle de départ, sinon l'haltère colorée.
 - **Import optimisé** : orientation corrigée, proportions et transparence conservées, côté le plus long limité à **1 600 pixels**, sans agrandissement. Stockage en JPEG (qualité 90) ou PNG si l'image possède un canal alpha. Les images déjà enregistrées sont conservées comme images de départ, sans recompression.
+- **Exporter les données** : depuis « Ma semaine », crée un fichier `muscu-sauvegarde.json` contenant les exercices, toutes les séances, les mensurations et les images, pour transférer l'historique vers une autre application.
 - Données stockées localement (base Room `muscu.db`, version 5), aucune connexion requise. La mise à jour depuis une version précédente conserve exercices, historique et photos ; les anciennes mesures de biceps (sans côté) sont reprises comme biceps droit.
 
 ### Exercices illustrés inclus

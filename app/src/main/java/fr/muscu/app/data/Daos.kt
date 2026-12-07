@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ExerciseDao {
+    @Query("SELECT * FROM exercises ORDER BY id")
+    suspend fun getAllForExport(): List<Exercise>
     @Query("SELECT * FROM exercises ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<Exercise>>
 
@@ -29,6 +31,8 @@ interface ExerciseDao {
 
 @Dao
 interface WorkoutEntryDao {
+    @Query("SELECT * FROM workout_entries ORDER BY id")
+    suspend fun getAllForExport(): List<WorkoutEntry>
     @Query("SELECT * FROM workout_entries ORDER BY epochDay, id")
     fun observeAll(): Flow<List<WorkoutEntry>>
 
@@ -54,6 +58,8 @@ interface WorkoutEntryDao {
 
 @Dao
 interface MeasurementDao {
+    @Query("SELECT * FROM measurements ORDER BY id")
+    suspend fun getAllForExport(): List<Measurement>
     @Query("SELECT * FROM measurements ORDER BY epochDay, id")
     fun observeAll(): Flow<List<Measurement>>
 

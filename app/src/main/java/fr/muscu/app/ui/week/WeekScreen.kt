@@ -63,7 +63,7 @@ import java.time.temporal.IsoFields
 private data class SheetRequest(val date: LocalDate, val editing: WorkoutEntry?)
 
 @Composable
-fun WeekScreen(onCreateExercise: () -> Unit) {
+fun WeekScreen(onCreateExercise: () -> Unit, onExportBackup: () -> Unit = {}) {
     val vm = muscuViewModel { WeekViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     var sheet by remember { mutableStateOf<SheetRequest?>(null) }
@@ -83,6 +83,10 @@ fun WeekScreen(onCreateExercise: () -> Unit) {
                     onNext = vm::nextWeek,
                     onToday = vm::goToToday,
                 )
+            }
+            item {
+                Text("Exporter toutes mes données pour la version web ↗", color = MuscuColors.Primary,
+                    modifier = Modifier.clickable(onClick = onExportBackup).padding(vertical = 4.dp))
             }
             item {
                 DayStrip(

@@ -14,6 +14,9 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.util.UUID
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MuscuRepository(
     private val context: Context,
@@ -26,6 +29,51 @@ class MuscuRepository(
     val exercises = exerciseDao.observeAll()
     val entries = entryDao.observeAll()
     val measurements = measurementDao.observeAll()
+
+    /** Complete portable backup for the Android-to-web migration, including custom images. */
+    suspend fun exportBackup(): String = withContext(Dispatchers.IO) {
+        fun imageData(path: String?): String? {
+            if (path == null) return null
+            val bytes = if (path.startsWith(EXERCISE_ASSET_PREFIX)) {
+                context.assets.open(path.removePrefix(EXERCISE_ASSET_PREFIX)).use { it.readBytes() }
+            } else {
+                File(path).takeIf { it.isFile }?.readBytes()
+                    ?: throw IOException("Image introuvable pendant l’export : $path")
+            }
+            val mime = if (path.endsWith(".png", true)) "image/png" else "image/jpeg"
+            return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }
+        val exerciseRows = exerciseDao.getAllForExport()
+        val entryRows = entryDao.getAllForExport()
+        val measurementRows = measurementDao.getAllForExport()
+        val exercisesJson = JSONArray().apply {
+            exerciseRows.forEach { x -> put(JSONObject().apply {
+                put("id", x.id); put("name", x.name); put("colorIndex", x.colorIndex)
+                put("createdAt", x.createdAt); put("imagePath", x.imagePath ?: JSONObject.NULL)
+                put("endImagePath", x.endImagePath ?: JSONObject.NULL)
+                put("image", imageData(x.imagePath) ?: JSONObject.NULL)
+                put("endImage", imageData(x.endImagePath) ?: JSONObject.NULL)
+            }) }
+        }
+        val entriesJson = JSONArray().apply {
+            entryRows.forEach { x -> put(JSONObject().apply {
+                put("id", x.id); put("exerciseId", x.exerciseId); put("epochDay", x.epochDay)
+                put("sets", x.sets); put("reps", x.reps); put("weightKg", x.weightKg); put("createdAt", x.createdAt)
+            }) }
+        }
+        val measurementsJson = JSONArray().apply {
+            measurementRows.forEach { x -> put(JSONObject().apply {
+                put("id", x.id); put("epochDay", x.epochDay)
+                put("bicepsLeftCm", x.bicepsLeftCm ?: JSONObject.NULL)
+                put("bicepsRightCm", x.bicepsRightCm ?: JSONObject.NULL)
+                put("shouldersCm", x.shouldersCm ?: JSONObject.NULL); put("createdAt", x.createdAt)
+            }) }
+        }
+        JSONObject().apply {
+            put("format", "muscu-android-backup-v1"); put("exportedAt", System.currentTimeMillis())
+            put("exercises", exercisesJson); put("entries", entriesJson); put("measurements", measurementsJson)
+        }.toString()
+    }
 
     suspend fun getExercise(id: Long) = exerciseDao.getById(id)
 

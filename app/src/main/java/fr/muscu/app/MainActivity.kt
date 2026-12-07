@@ -1,6 +1,8 @@
 package fr.muscu.app
 
 import android.os.Bundle
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +26,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import java.io.IOException
 import fr.muscu.app.ui.exercises.ExerciseEditScreen
 import fr.muscu.app.ui.exercises.ExercisesScreen
 import fr.muscu.app.ui.measurements.MeasurementsScreen
@@ -40,6 +45,19 @@ private object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+    private val exportBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) lifecycleScope.launch {
+            try {
+                val repository = (application as fr.muscu.app.MuscuApp).repository
+                val content = repository.exportBackup()
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(content) }
+                    ?: throw IOException("Impossible d’écrire le fichier de sauvegarde")
+                android.widget.Toast.makeText(this@MainActivity, "Sauvegarde Muscu exportée", android.widget.Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(this@MainActivity, "Export impossible : ${error.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -85,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     NavHost(nav, startDestination = Routes.WEEK, modifier = Modifier.padding(padding)) {
                         composable(Routes.WEEK) {
-                            WeekScreen(onCreateExercise = { nav.navigate(Routes.exercise()) })
+                            WeekScreen(onCreateExercise = { nav.navigate(Routes.exercise()) }, onExportBackup = { exportBackup.launch("muscu-sauvegarde.json") })
                         }
                         composable(Routes.EXERCISES) {
                             ExercisesScreen(
