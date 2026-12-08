@@ -27,7 +27,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import fr.muscu.app.ui.exercises.ExerciseEditScreen
 import fr.muscu.app.ui.exercises.ExercisesScreen
@@ -45,16 +47,56 @@ private object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+    private var backupExportInProgress = false
+    private var preparedBackup: MuscuRepository.BackupExport? = null
+
     private val exportBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) lifecycleScope.launch {
+        val backup = preparedBackup
+        preparedBackup = null
+        if (uri != null && backup != null) lifecycleScope.launch {
             try {
-                val repository = (application as fr.muscu.app.MuscuApp).repository
-                val content = repository.exportBackup()
-                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(content) }
-                    ?: throw IOException("Impossible d’écrire le fichier de sauvegarde")
-                android.widget.Toast.makeText(this@MainActivity, "Sauvegarde Muscu exportée", android.widget.Toast.LENGTH_LONG).show()
+                withContext(Dispatchers.IO) {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(backup.json) }
+                        ?: throw IOException("Impossible d’écrire le fichier de sauvegarde")
+                }
+                val total = backup.exerciseCount + backup.entryCount + backup.measurementCount
+                val summary = if (total == 0) {
+                    "Fichier créé, mais aucune donnée trouvée dans cette installation."
+                } else {
+                    "Export créé : ${backup.exerciseCount} exercices, ${backup.entryCount} séances, ${backup.measurementCount} mensurations."
+                }
+                val imageWarning = if (backup.missingImages.isEmpty()) "" else
+                    " ${backup.missingImages.size} image(s) n’ont pas pu être lues."
+                android.widget.Toast.makeText(this@MainActivity, summary + imageWarning, android.widget.Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
                 android.widget.Toast.makeText(this@MainActivity, "Export impossible : ${error.message}", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                backupExportInProgress = false
+            }
+        } else backupExportInProgress = false
+    }
+
+    private fun startBackupExport() {
+        if (backupExportInProgress) return
+        backupExportInProgress = true
+        lifecycleScope.launch {
+            try {
+                val backup = (application as MuscuApp).repository.exportBackup()
+                if (backup.exerciseCount + backup.entryCount + backup.measurementCount == 0) {
+                    backupExportInProgress = false
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "Aucune donnée trouvée dans cette installation. Aucun fichier vide n’a été créé.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                    return@launch
+                }
+                preparedBackup = backup
+                exportBackup.launch("muscu-sauvegarde.json")
+            } catch (error: Exception) {
+                preparedBackup = null
+                backupExportInProgress = false
+                android.widget.Toast.makeText(this@MainActivity, "Préparation de l’export impossible : ${error.message}", android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -103,7 +145,7 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     NavHost(nav, startDestination = Routes.WEEK, modifier = Modifier.padding(padding)) {
                         composable(Routes.WEEK) {
-                            WeekScreen(onCreateExercise = { nav.navigate(Routes.exercise()) }, onExportBackup = { exportBackup.launch("muscu-sauvegarde.json") })
+                            WeekScreen(onCreateExercise = { nav.navigate(Routes.exercise()) }, onExportBackup = ::startBackupExport)
                         }
                         composable(Routes.EXERCISES) {
                             ExercisesScreen(

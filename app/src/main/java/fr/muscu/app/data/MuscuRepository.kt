@@ -22,6 +22,14 @@ class MuscuRepository(
     private val context: Context,
     private val db: AppDatabase,
 ) {
+    data class BackupExport(
+        val json: String,
+        val exerciseCount: Int,
+        val entryCount: Int,
+        val measurementCount: Int,
+        val missingImages: List<String>,
+    )
+
     private val exerciseDao = db.exerciseDao()
     private val entryDao = db.entryDao()
     private val measurementDao = db.measurementDao()
@@ -31,17 +39,23 @@ class MuscuRepository(
     val measurements = measurementDao.observeAll()
 
     /** Complete portable backup for the Android-to-web migration, including custom images. */
-    suspend fun exportBackup(): String = withContext(Dispatchers.IO) {
-        fun imageData(path: String?): String? {
+    suspend fun exportBackup(): BackupExport = withContext(Dispatchers.IO) {
+        val missingImages = mutableListOf<String>()
+        fun imageData(path: String?, exerciseName: String, phase: String): String? {
             if (path == null) return null
-            val bytes = if (path.startsWith(EXERCISE_ASSET_PREFIX)) {
-                context.assets.open(path.removePrefix(EXERCISE_ASSET_PREFIX)).use { it.readBytes() }
-            } else {
-                File(path).takeIf { it.isFile }?.readBytes()
-                    ?: throw IOException("Image introuvable pendant l’export : $path")
+            return try {
+                val bytes = if (path.startsWith(EXERCISE_ASSET_PREFIX)) {
+                    context.assets.open(path.removePrefix(EXERCISE_ASSET_PREFIX)).use { it.readBytes() }
+                } else {
+                    File(path).takeIf { it.isFile }?.readBytes()
+                        ?: throw IOException("Image introuvable : $path")
+                }
+                val mime = if (path.endsWith(".png", true)) "image/png" else "image/jpeg"
+                "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            } catch (_: Exception) {
+                missingImages += "$exerciseName ($phase)"
+                null
             }
-            val mime = if (path.endsWith(".png", true)) "image/png" else "image/jpeg"
-            return "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
         }
         val exerciseRows = exerciseDao.getAllForExport()
         val entryRows = entryDao.getAllForExport()
@@ -51,8 +65,8 @@ class MuscuRepository(
                 put("id", x.id); put("name", x.name); put("colorIndex", x.colorIndex)
                 put("createdAt", x.createdAt); put("imagePath", x.imagePath ?: JSONObject.NULL)
                 put("endImagePath", x.endImagePath ?: JSONObject.NULL)
-                put("image", imageData(x.imagePath) ?: JSONObject.NULL)
-                put("endImage", imageData(x.endImagePath) ?: JSONObject.NULL)
+                put("image", imageData(x.imagePath, x.name, "départ") ?: JSONObject.NULL)
+                put("endImage", imageData(x.endImagePath, x.name, "fin") ?: JSONObject.NULL)
             }) }
         }
         val entriesJson = JSONArray().apply {
@@ -69,10 +83,11 @@ class MuscuRepository(
                 put("shouldersCm", x.shouldersCm ?: JSONObject.NULL); put("createdAt", x.createdAt)
             }) }
         }
-        JSONObject().apply {
+        val json = JSONObject().apply {
             put("format", "muscu-android-backup-v1"); put("exportedAt", System.currentTimeMillis())
             put("exercises", exercisesJson); put("entries", entriesJson); put("measurements", measurementsJson)
         }.toString()
+        BackupExport(json, exerciseRows.size, entryRows.size, measurementRows.size, missingImages)
     }
 
     suspend fun getExercise(id: Long) = exerciseDao.getById(id)
